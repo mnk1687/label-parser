@@ -1,4 +1,4 @@
-"""Extract only the TXT1 column; retain same-row barcode relationships."""
+"""Read production rows and retain same-row barcode relationships."""
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
@@ -21,6 +21,16 @@ class ProductionRow:
     quantity: int
     page: int = 0
     row: int = 0
+    color: str = ''
+
+    @property
+    def model(self) -> str:
+        if self.txt1:
+            return self.txt1
+        suffix = f'-{self.color}-{self.size}'
+        if self.color and self.size and self.txt2.endswith(suffix):
+            return self.txt2[:-len(suffix)]
+        return ''
 
 
 MODEL = re.compile(r'[A-Z]{2,}\d+(?:-\d+){2,}')
@@ -42,6 +52,19 @@ class ProductionBatch:
     review_acknowledged: bool = False
 
 
+def table_anchor(words):
+    for name in ('TXT1', 'TXT2'):
+        hits = [word for word in words if word[4].upper() == name]
+        if hits:
+            if len(hits) == 1:
+                head = hits[0]
+                names = {w[4].upper() for w in words if abs(w[1]-head[1]) < max(4, head[3]-head[1])}
+                if name == 'TXT1' or {'COLOR', 'SIZE', 'BARCODE'} <= names:
+                    return head
+            break
+    return None
+
+
 def read_prodsheet(source: str, progress=print, *, verify_ocr=False) -> ProductionBatch:
     path=Path(source).expanduser().resolve()
     models=[];mapping={};conflicts=set();warnings=[];rows=0;evidence={};details=[]
@@ -53,7 +76,7 @@ def read_prodsheet(source: str, progress=print, *, verify_ocr=False) -> Producti
             words=page.get_text('words')
             native_text = bool(words)
             page_texts.append(page.get_text())
-            if not words or not any(w[4].upper() == 'TXT1' for w in words):
+            if table_anchor(words) is None:
                 native_text = False
                 ocr_pages.append(index+1)
                 try:
@@ -69,20 +92,20 @@ def read_prodsheet(source: str, progress=print, *, verify_ocr=False) -> Producti
                     inline_review.append(ReviewItem('unreadable','high',message,page=index+1))
                     pending_row = None
                     continue
-            heads=[w for w in words if w[4].upper()=='TXT1']
-            if len(heads)!=1:
-                message=f'第 {index+1} 页无法确定 TXT1 列，整页明细未提取。'
+            h = table_anchor(words)
+            if h is None:
+                message=f'第 {index+1} 页无法确定 TXT1 或 TXT2 / Color 表头，整页明细未提取。'
                 warnings.append('ProdSheet '+message)
                 inline_review.append(ReviewItem('unreadable','high',message,page=index+1))
                 pending_row = None
                 continue
-            h=heads[0]
+            has_txt1 = h[4].upper() == 'TXT1'
             headers=sorted([w for w in words if abs(w[1]-h[1])<max(4,h[3]-h[1])],key=lambda w:w[0])
             # Embedded font maps the 'ti' ligature to a Bengali glyph in real sheets.
             headers=[(*w[:4], w[4].replace('ঞ', 'ti')) for w in headers]
             right=next((w[0] for w in headers if w[0]>h[2]),None)
             if right is None:
-                message=f'第 {index+1} 页 TXT1 列右边界不明确，整页明细未提取。'
+                message=f'第 {index+1} 页款号列右边界不明确，整页明细未提取。'
                 warnings.append('ProdSheet '+message)
                 inline_review.append(ReviewItem('unreadable','high',message,page=index+1))
                 pending_row = None
@@ -117,13 +140,6 @@ def read_prodsheet(source: str, progress=print, *, verify_ocr=False) -> Producti
                                               max(c['bbox'][2] for c in group), word[3],
                                               ''.join(c['c'] for c in group)))
                 words = separated
-            candidates=sorted([w for w in words if h[0]-2<=w[0]<right-2 and w[1]>h[3] and w[1]<page.rect.height-30],key=lambda w:w[1])
-            model_words=[]
-            for w in candidates:
-                value=w[4].upper().translate(str.maketrans('‐‑–—−','-----'))
-                if MODEL.fullmatch(value):model_words.append((w,value))
-                elif w[4].strip():
-                    warnings.append(f'ProdSheet 第 {index+1} 页 TXT1 值无法识别：{w[4]}')
             barcode_head=next((w for w in headers if w[4].upper()=='BARCODE'),None)
             # Keep split TXT2 cells that continue after a page break.
             def cell(left,right,top,bottom):
@@ -139,8 +155,20 @@ def read_prodsheet(source: str, progress=print, *, verify_ocr=False) -> Producti
             # preceding physical row, never the last successfully parsed row.
             footer = min([v[1] for v in words if v[4] in ('Items:', 'Page')
                           and v[1] > h[3]] or [page.rect.height-31]) - 4
+            if has_txt1:
+                candidates=sorted([w for w in words if h[0]-2<=w[0]<right-2 and w[1]>h[3] and w[1]<page.rect.height-30],key=lambda w:w[1])
+                model_words=[]
+                for w in candidates:
+                    value=w[4].upper().translate(str.maketrans('‐‑–—−','-----'))
+                    if MODEL.fullmatch(value):model_words.append((w,value))
+                    elif w[4].strip():
+                        warnings.append(f'ProdSheet 第 {index+1} 页 TXT1 值无法识别：{w[4]}')
+            else:
+                left, right = column['SIZE']
+                model_words = [(v, '') for v in sorted(words, key=lambda v:v[1])
+                               if left-1 <= v[0] < right-1 and h[3] < v[1] < footer]
             if verify_ocr:
-                missing_headers = {'SIZE', 'TXT1', 'TXT2', 'BARCODE', 'QUANTITY'} - {v[4].upper() for v in headers}
+                missing_headers = {'SIZE', 'TXT1' if has_txt1 else 'COLOR', 'TXT2', 'BARCODE', 'QUANTITY'} - {v[4].upper() for v in headers}
                 if missing_headers:
                     inline_review.append(ReviewItem(
                         'missing_header', 'medium',
@@ -164,7 +192,7 @@ def read_prodsheet(source: str, progress=print, *, verify_ocr=False) -> Producti
             if not model_words:
                 if joined:
                     continue
-                message=f'第 {index+1} 页 TXT1 列未提取到款号，整页明细未提取。'
+                message=f'第 {index+1} 页未提取到生产明细，整页明细未提取。'
                 warnings.append('ProdSheet '+message)
                 inline_review.append(ReviewItem('unreadable','high',message,page=index+1))
                 pending_row = None
@@ -173,7 +201,7 @@ def read_prodsheet(source: str, progress=print, *, verify_ocr=False) -> Producti
             for pos,(w,value) in enumerate(model_words):
                 pending_row = None
                 rows+=1
-                if value not in models:models.append(value)
+                if has_txt1 and value not in models:models.append(value)
                 if barcode_head is None:
                     continue
                 bx=barcode_head[0]
@@ -181,16 +209,16 @@ def read_prodsheet(source: str, progress=print, *, verify_ocr=False) -> Producti
                 bottom=model_words[pos+1][0][1]-2 if pos+1<len(model_words) else footer
                 codes=[v[4] for v in words if bx-2<=v[0]<br-2 and w[1]-2<=v[1]<bottom and re.fullmatch(r'[0-9]{13}',v[4])]
                 if len(codes)!=1:
-                    warnings.append(f'ProdSheet 第 {index+1} 页 {value} 未找到唯一同行条码；仍可按款号匹配。')
+                    warnings.append(f'ProdSheet 第 {index+1} 页第 {pos+1} 条未找到唯一同行条码。')
                     continue
                 code=codes[0]
                 def get_col(name):
                     bounds=column.get(name)
                     return cell(*bounds,w[1]-2,bottom) if bounds else ''
                 article_bounds=(headers[0][0],column.get('SIZE',(h[0],))[0])
-                article=cell(*article_bounds,w[1]-2,bottom)
+                article=get_col('ARTICLE') if 'ARTICLE' in column else cell(*article_bounds,w[1]-2,bottom)
                 qty_bounds=(headers[-1][0],page.rect.width)
-                qty=cell(*qty_bounds,w[1]-2,bottom)
+                qty=get_col('QUANTITY') if 'QUANTITY' in column else cell(*qty_bounds,w[1]-2,bottom)
                 if not qty.isdigit():
                     inline_review.append(ReviewItem(
                         'unreadable', 'high',
@@ -198,16 +226,27 @@ def read_prodsheet(source: str, progress=print, *, verify_ocr=False) -> Producti
                         page=index+1, row=pos+1, field='QUANTITY'))
                     pending_row = None
                     continue
-                details.append(ProductionRow(article,get_col('SIZE'),value,get_col('TXT2'),code,int(qty),index+1,pos+1))
+                details.append(ProductionRow(article,get_col('SIZE'),value,get_col('TXT2'),code,int(qty),index+1,pos+1,get_col('COLOR')))
                 pending_row = details[-1]
-                evidence.setdefault(code,[]).append({'page':index+1,'row':pos+1,'model':value})
-                if code in mapping and mapping[code]!=value:conflicts.add(code)
-                else:mapping[code]=value
             if barcode_head is None:warnings.append(f'第 {index+1} 页缺少 Barcode 列，仅支持款号直接匹配。')
+    for detail in details:
+        value, code = detail.model, detail.barcode
+        if not value:
+            inline_review.append(ReviewItem('unreadable', 'high',
+                f'第 {detail.page} 页第 {detail.row} 条 TXT2 无法按 Color 和 Size 确认款号：{detail.txt2}',
+                page=detail.page, row=detail.row, field='TXT2'))
+            continue
+        if value not in models:
+            models.append(value)
+        evidence.setdefault(code, []).append({'page':detail.page, 'row':detail.row, 'model':value})
+        if code in mapping and mapping[code] != value:
+            conflicts.add(code)
+        else:
+            mapping[code] = value
     for code in conflicts:
         mapping.pop(code,None);evidence.pop(code,None);warnings.append(f'条码 {code} 对应多个款号，已禁用该关联。')
     if not details:
-        raise ValueError('ProdSheet 未提取到任何明细，请确认文件包含 TXT1 表头与款号。')
+        raise ValueError('ProdSheet 未提取到任何明细，请确认文件包含 TXT1 或 TXT2 / Color 表头及对应明细。')
     batch = ProductionBatch(str(path),models,mapping,rows,warnings,evidence,details)
     batch.ocr_pages = ocr_pages
     batch.verification = verification

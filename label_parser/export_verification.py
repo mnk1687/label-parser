@@ -8,7 +8,7 @@ import fitz
 
 
 def identity(row):
-    return row.article, row.size, row.txt1, row.txt2, row.barcode, row.quantity
+    return row.article, row.size, row.txt1, row.txt2, row.barcode, row.quantity, row.color
 
 
 def verify_excel(batch, path, barcodes=None):

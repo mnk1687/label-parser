@@ -45,7 +45,7 @@ def verify_columns(page, words, headers, footer, page_number, progress, source_l
     starts = [w[0] for w in headers]
     for index, header in enumerate(headers):
         name = header[4].upper()
-        if name not in {'ARTICLE', 'SIZE', 'TXT1', 'TXT2', 'BARCODE', 'QUANTITY'}:
+        if name not in {'ARTICLE', 'SIZE', 'COLOR', 'TXT1', 'TXT2', 'BARCODE', 'QUANTITY'}:
             continue
         left = starts[index]-1
         right = starts[index+1]-1 if index+1 < len(starts) else page.rect.width
@@ -167,7 +167,7 @@ def collect_review_items(batch, page_texts, *, require_totals=False, extra=()):
                                 f'页脚 Total Order {sorted(totals)} 与数量合计 {quantity} 不一致。'))
     if batch.rows != len(batch.details):
         items.append(ReviewItem('missing_rows', 'high',
-                                f'TXT1 共 {batch.rows} 条，完整明细 {len(batch.details)} 条，'
+                                f'生产明细共 {batch.rows} 条，完整明细 {len(batch.details)} 条，'
                                 f'少 {batch.rows - len(batch.details)} 条。'))
     for warning in batch.warnings:
         if '未找到唯一同行条码' in warning:

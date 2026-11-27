@@ -32,7 +32,7 @@ class Composition:
 
 def sorted_rows(rows):
     sizes={'XXS':0,'XS':1,'S':2,'M':3,'L':4,'XL':5,'XXL':6,'XXXL':7}
-    return sorted(rows,key=lambda r:(r.txt1,r.txt2.rsplit('-',1)[0],100+int(r.size) if r.size.isdigit() else sizes.get(r.size,99),r.barcode))
+    return sorted(rows,key=lambda r:(r.model,r.color or r.txt2.rsplit('-',1)[0],100+int(r.size) if r.size.isdigit() else sizes.get(r.size,99),r.barcode))
 
 
 def make_compositions(job,rows=None):
@@ -57,7 +57,7 @@ def make_compositions(job,rows=None):
                 continue
             if kind in used:missing.append(f'{kind} 存在多个来源文件，无法确定唯一版面');continue
             used.add(kind)
-            found=index[(row.txt1,row.barcode,path)]
+            found=index[(row.model,row.barcode,path)]
             if len(found)>1:missing.append(f'{Path(path).name}：匹配 {len(found)} 条，应为 1 条');continue
             if not found:
                 # MAIN/CARE are mandatory per row; a COMPO with no label for this row is simply absent.
@@ -99,27 +99,37 @@ def write_excel(rows,source,output):
     if output.exists():raise FileExistsError(f'文件已存在：{output}')
     output.parent.mkdir(parents=True,exist_ok=True)
     wb=Workbook();sheet=wb.active;sheet.title='生产明细'
-    sheet.append(['Article','Size','TXT1','TXT2','Barcode','Quantity'])
+    rows = sorted_rows(rows)
+    color_in_c = bool(rows) and all(not r.txt1 for r in rows)
+    extra_color = not color_in_c and any(r.color for r in rows)
+    headers = ['Article','Size','Color' if color_in_c else 'TXT1','TXT2','Barcode','Quantity']
+    if extra_color:
+        headers.append('Color')
+    sheet.append(headers)
     last=''
-    for r in sorted_rows(rows):
-        group=r.txt1+'|'+r.txt2.rsplit('-',1)[0]
+    for r in rows:
+        group=(r.model, r.color or r.txt2.rsplit('-',1)[0])
         if last and group!=last:sheet.append([None]*6)
         # Explicit text type also prevents source cells being interpreted as formulas.
-        sheet.append([r.article,str(r.size),r.txt1,r.txt2,str(r.barcode),r.quantity])
+        sheet.append([r.article,str(r.size),r.color if color_in_c else r.txt1,r.txt2,str(r.barcode),r.quantity] + ([r.color] if extra_color else []))
+        if extra_color:
+            sheet.cell(sheet.max_row,7).data_type='s'
         for cell in list(sheet[sheet.max_row])[:5]:cell.data_type='s'
         last=group
     thin=Side(style='thin',color='DEE4EB')
-    for row in sheet.iter_rows(min_col=1,max_col=6):
+    for row in sheet.iter_rows(min_col=1,max_col=len(headers)):
         sheet.row_dimensions[row[0].row].height=21
         for cell in row:
             cell.font=Font(name='Arial',size=11)
             cell.border=Border(left=thin,right=thin,top=thin,bottom=thin)
             cell.alignment=Alignment(vertical='center')
         row[1].number_format='@';row[4].number_format='@';row[5].number_format='0'
-    for cell in sheet[1][:6]:
+    for cell in sheet[1][:len(headers)]:
         cell.fill=PatternFill('solid',fgColor='416FBE');cell.font=Font(name='Arial',size=11,bold=True,color='FFFFFF')
     sheet.row_dimensions[1].height=27
     for col,width in [('A',20),('B',9),('C',24),('D',48),('E',24),('F',13)]:sheet.column_dimensions[col].width=width
+    if extra_color:
+        sheet.column_dimensions['G'].width=22
     sheet['H1']='来源：'+Path(source).name;sheet['H1'].data_type='s'
     sheet['H1'].font=Font(name='Arial',size=10,color='64748B');sheet.column_dimensions['H'].width=65
     sheet.freeze_panes='D2';sheet.sheet_view.showGridLines=False
@@ -136,8 +146,8 @@ def read_excel(path):
         if 'xl/sharedStrings.xml' in z.namelist():
             shared=[''.join(n.itertext()) for n in ET.fromstring(z.read('xl/sharedStrings.xml')).findall('s:si',ns)]
         sheet=ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
+        color_in_c = False
         for row in sheet.findall('s:sheetData/s:row',ns):
-            if row.attrib['r']=='1':continue
             values={}
             for c in row.findall('s:c',ns):
                 col=re.sub('[0-9]','',c.attrib['r']);v=c.find('s:v',ns)
@@ -147,9 +157,17 @@ def read_excel(path):
                 elif c.attrib.get('t')=='s':value=shared[int(v.text)]
                 else:value=v.text or ''
                 values[col]=value
-            if not values.get('C'):continue
+            if row.attrib['r']=='1':
+                color_in_c = values.get('C') == 'Color'
+                continue
+            if not any(values.get(k) for k in 'ABCDEFG'):continue
             if not re.fullmatch(r'\d{13}',values.get('E','')):raise ValueError('Excel 中存在无效 Barcode')
-            rows.append(ProductionRow(values.get('A',''),values.get('B',''),values['C'],values.get('D',''),values['E'],int(float(values.get('F','0')))))
+            rows.append(ProductionRow(
+                article=values.get('A',''), size=values.get('B',''),
+                txt1='' if color_in_c else values.get('C',''), txt2=values.get('D',''),
+                barcode=values['E'], quantity=int(float(values.get('F','0'))),
+                color=values.get('C' if color_in_c else 'G',''),
+            ))
     return rows
 
 
@@ -182,10 +200,10 @@ def export_summary(entries, output):
     """Per-model summary retains color/size sorting."""
     entries=list(entries)
     if not entries:raise ValueError('没有可汇总的组合')
-    if len({r.txt1 for r,_ in entries})!=1:raise ValueError('汇总文件只能包含同一个 TXT1')
+    if len({r.model for r,_ in entries})!=1:raise ValueError('汇总文件只能包含同一个款号')
     paths={id(r):p for r,p in entries}
     ordered=sorted_rows([r for r,_ in entries])
-    return _merge_pdf_entries([(r,paths[id(r)]) for r in ordered],output,ordered[0].txt1+'汇总PDF')
+    return _merge_pdf_entries([(r,paths[id(r)]) for r in ordered],output,ordered[0].model+'汇总PDF')
 
 
 def export_excel_summary(excel, entries, output):
@@ -218,10 +236,10 @@ def export_compositions(job,folder,barcodes,progress=print):
     items=make_compositions(job,selected)
     errors=[f'{i.row.txt2}：'+ '；'.join(i.missing) for i in items if i.missing]
     if errors:raise ValueError('已保留 Excel，但未导出不完整组合：\n'+'\n'.join(errors[:10]))
-    targets=[folder/safe_name(i.row.txt1)/(safe_name(i.row.txt2)+'.pdf') for i in items]
+    targets=[folder/safe_name(i.row.model)/(safe_name(i.row.txt2)+'.pdf') for i in items]
     if len(set(targets))!=len(targets):raise ValueError('TXT2 文件名重复，未生成 PDF，请核对 Excel')
     groups=defaultdict(list)
-    for item,target in zip(items,targets):groups[item.row.txt1].append((item.row,target))
+    for item,target in zip(items,targets):groups[item.row.model].append((item.row,target))
     summaries={model:folder/safe_name(model)/(safe_name(model)+'汇总PDF.pdf') for model in groups}
     ordered_summary=folder/'排序汇总'/'Excel顺序组合汇总.pdf'
     all_paths=targets+list(summaries.values())+[ordered_summary]

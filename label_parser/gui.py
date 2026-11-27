@@ -34,7 +34,7 @@ class App:
         ctk.CTkLabel(side,text='当前批次',text_color=MUTED,font=self.font).pack(anchor='w',padx=24,pady=(25,5))
         self.batch_choice=ctk.CTkOptionMenu(side,values=['尚未导入'],command=self.change_job,width=170,fg_color='#EEF2FC',button_color='#E3EAFB',text_color=INK);self.batch_choice.pack(padx=18,fill='x')
         ctk.CTkLabel(side,text='输出流程',text_color=MUTED,font=self.font).pack(anchor='w',padx=24,pady=(32,5))
-        for label in ['01   整理 ProdSheet 明细','02   核对 Barcode 组合','03   TXT1 文件夹 / TXT2 PDF']:
+        for label in ['01   整理 ProdSheet 明细','02   核对 Barcode 组合','03   款号文件夹 / TXT2 PDF']:
             ctk.CTkLabel(side,text=label,text_color=INK,font=ctk.CTkFont(size=12),anchor='w').pack(fill='x',padx=24,pady=7)
         ctk.CTkLabel(side,text='源文件保持不变\n原生 PDF 内容直接组合',justify='left',text_color=MUTED,font=ctk.CTkFont(size=11)).pack(side='bottom',anchor='w',padx=24,pady=26)
         update_bar=ctk.CTkFrame(side,fg_color='transparent');update_bar.pack(side='bottom',fill='x',padx=18,pady=(0,4))
@@ -50,18 +50,18 @@ class App:
         self.feature_tabs=ctk.CTkSegmentedButton(main,values=['组合导出','分类排序'],command=self.switch_feature,selected_color=BLUE,font=self.font,height=38)
         self.feature_tabs.grid(row=2,column=0,sticky='w',pady=(0,12));self.feature_tabs.set('组合导出')
         filters=ctk.CTkFrame(main,fg_color=WHITE,corner_radius=12);filters.grid(row=3,column=0,sticky='ew',pady=(0,14))
-        self.search=ctk.CTkEntry(filters,placeholder_text='搜索 TXT1、TXT2 或 Barcode',width=270,height=38,border_width=0,fg_color='#F3F5F9',font=self.font);self.search.pack(side='left',padx=14,pady=12);self.search.bind('<KeyRelease>',lambda e:self.render_rows())
+        self.search=ctk.CTkEntry(filters,placeholder_text='搜索 款号、颜色、TXT2 或 Barcode',width=270,height=38,border_width=0,fg_color='#F3F5F9',font=self.font);self.search.pack(side='left',padx=14,pady=12);self.search.bind('<KeyRelease>',lambda e:self.render_rows())
         self.model_filter=ctk.CTkOptionMenu(filters,values=['全部款号'],width=200,command=lambda v:self.render_rows(),fg_color='#F3F5F9',button_color='#E7ECF4',text_color=INK);self.model_filter.pack(side='left',padx=5)
         self.button(filters,'勾选当前筛选',lambda:self.select_visible(True),False).pack(side='left',padx=8)
         self.button(filters,'清空勾选',lambda:self.select_visible(False),False).pack(side='left')
         self.count=tk.StringVar(value='已选 0 条');ctk.CTkLabel(filters,textvariable=self.count,text_color=MUTED,font=self.font).pack(side='right',padx=14)
         body=ctk.CTkFrame(main,fg_color='transparent');body.grid(row=4,column=0,sticky='nsew');body.grid_rowconfigure(0,weight=1);body.grid_columnconfigure(0,weight=3);body.grid_columnconfigure(1,weight=2)
         tablecard=ctk.CTkFrame(body,fg_color=WHITE,corner_radius=14);tablecard.grid(row=0,column=0,sticky='nsew',padx=(0,14));tablecard.grid_columnconfigure(0,weight=1);tablecard.grid_rowconfigure(1,weight=1)
-        ctk.CTkLabel(tablecard,text='生产明细   /   按 TXT1 · 颜色 · 尺码排序',text_color=INK,font=ctk.CTkFont(size=14,weight='bold'),anchor='w').grid(row=0,column=0,sticky='ew',padx=16,pady=14)
+        ctk.CTkLabel(tablecard,text='生产明细   /   按款号 · 颜色 · 尺码排序',text_color=INK,font=ctk.CTkFont(size=14,weight='bold'),anchor='w').grid(row=0,column=0,sticky='ew',padx=16,pady=14)
         holder=ctk.CTkFrame(tablecard,fg_color=WHITE,corner_radius=0);holder.grid(row=1,column=0,sticky='nsew',padx=12,pady=(0,12));holder.grid_columnconfigure(0,weight=1);holder.grid_rowconfigure(0,weight=1)
         style=ttk.Style();style.theme_use('clam');style.configure('Modern.Treeview',font=(FONT_FAMILY,11),rowheight=36,background=WHITE,fieldbackground=WHITE,foreground=INK,borderwidth=0,relief='flat');style.configure('Modern.Treeview.Heading',font=(FONT_FAMILY,10,'bold'),background='#F5F7FB',foreground=MUTED,borderwidth=0,padding=8,relief='flat');style.map('Modern.Treeview',background=[('selected','#EDF2FF')],foreground=[('selected',INK)])
-        self.table=ttk.Treeview(holder,style='Modern.Treeview',columns=['pick','size','txt1','txt2','barcode','quantity','status'],show='headings',selectmode='browse')
-        for col,text,width in [('pick','选择',45),('size','Size',50),('txt1','TXT1',135),('txt2','TXT2 / 文件名',210),('barcode','Barcode',140),('quantity','数量',55),('status','组合',70)]:self.table.heading(col,text=text);self.table.column(col,width=width,minwidth=40,stretch=False)
+        self.table=ttk.Treeview(holder,style='Modern.Treeview',columns=['pick','size','txt1','color','txt2','barcode','quantity','status'],show='headings',selectmode='browse')
+        for col,text,width in [('pick','选择',45),('size','Size',50),('txt1','款号',135),('color','Color',100),('txt2','TXT2 / 文件名',210),('barcode','Barcode',140),('quantity','数量',55),('status','组合',70)]:self.table.heading(col,text=text);self.table.column(col,width=width,minwidth=40,stretch=False)
         self.table.tag_configure('alternate',background='#FAFBFD');self.table.tag_configure('missing',foreground='#C17D2D')
         y=ttk.Scrollbar(holder,command=self.table.yview);x=ttk.Scrollbar(holder,orient='horizontal',command=self.table.xview);self.table.configure(yscrollcommand=y.set,xscrollcommand=x.set)
         self.table.grid(row=0,column=0,sticky='nsew');y.grid(row=0,column=1,sticky='ns');x.grid(row=1,column=0,sticky='ew')
@@ -78,7 +78,7 @@ class App:
         self.prev_page=ctk.CTkButton(self.category_controls,text='‹',width=32,command=lambda:self.move_category(-1));self.prev_page.pack(side='left',padx=(8,3))
         self.page_label=ctk.CTkLabel(self.category_controls,text='0 / 0',text_color=MUTED);self.page_label.pack(side='left',padx=4)
         self.next_page=ctk.CTkButton(self.category_controls,text='›',width=32,command=lambda:self.move_category(1));self.next_page.pack(side='left',padx=3)
-        self.path_text=tk.StringVar(value='TXT1 文件夹 / TXT2.pdf')
+        self.path_text=tk.StringVar(value='款号文件夹 / TXT2.pdf')
         ctk.CTkLabel(previewcard,textvariable=self.path_text,text_color=MUTED,font=ctk.CTkFont(size=11),wraplength=330,justify='left',anchor='w').grid(row=3,column=0,sticky='ew',padx=18,pady=(0,14))
         bottom=ctk.CTkFrame(main,fg_color='transparent');bottom.grid(row=5,column=0,sticky='ew',pady=(14,0))
         self.status=tk.StringVar(value='等待导入 · 不改变原文件，不再栅格化整个标签')
@@ -125,13 +125,13 @@ class App:
         self.page_label.configure(text='0 / 0')
         self.prev_page.configure(state='disabled');self.next_page.configure(state='disabled')
         self.count.set('已选 0 条');self.preview_title.set('组合预览')
-        self.path_text.set('TXT1 文件夹 / TXT2.pdf')
+        self.path_text.set('款号文件夹 / TXT2.pdf')
         self.summary.set('导入生产单与标签文件，自动整理为可核对的生产明细。')
         self.status.set('已清除全部导入数据，可重新导入批次。源文件和已导出文件保留。')
         self.busy(False)
 
     def choose_files(self):
-        paths=filedialog.askopenfilenames(title='选择 ProdSheet 和本批次全部标签 PDF',filetypes=[('PDF','*.pdf')])
+        paths=filedialog.askopenfilenames(title='选择 ProdSheet 和标签 PDF（新版可单独导入生产单）',filetypes=[('PDF','*.pdf')])
         if paths:self.load(paths)
 
     def choose_folder(self):
@@ -155,9 +155,11 @@ class App:
         if not job:return
         self.items=make_compositions(job);self.selected.setdefault(job.key,set());self.preview_cache={}
         models=sorted(job.batch.models);self.model_filter.configure(values=['全部款号']+models);self.model_filter.set('全部款号')
-        self.summary.set(f'{job.name}   /   {len(models)} 个 TXT1   ·   {len(self.items)} 条生产明细   ·   {len(job.sources)} 份标签文件')
+        self.summary.set(f'{job.name}   /   {len(models)} 个款号   ·   {len(self.items)} 条生产明细   ·   {len(job.sources)} 份标签文件')
         if getattr(job.batch, 'verification', []):
             self.summary.set(self.summary.get()+'   ·   ProdSheet 已完成 OCR 复核')
+        if not job.sources:
+            self.summary.set(self.summary.get()+'   ·   可导出 Excel，生成标签 PDF 需同时导入 MAIN 和 CARE')
         notice=review_summary(job.batch)
         if notice:self.summary.set(self.summary.get()+'   ·   '+notice)
         self.render_rows();self.busy(False)
@@ -168,10 +170,10 @@ class App:
         query=self.search.get().strip().upper();model=self.model_filter.get();self.visible=[]
         for i,item in enumerate(self.items):
             r=item.row
-            if model!='全部款号' and r.txt1!=model:continue
-            if query and query not in (r.txt1+' '+r.txt2+' '+r.barcode).upper():continue
+            if model!='全部款号' and r.model!=model:continue
+            if query and query not in (r.model+' '+r.color+' '+r.txt2+' '+r.barcode).upper():continue
             self.visible.append(i);tags=('missing',) if item.missing else (('alternate',) if len(self.visible)%2==0 else ())
-            self.table.insert('','end',iid=str(i),values=('☑' if r.barcode in self.selected[job.key] else '☐',r.size,r.txt1,r.txt2,r.barcode,r.quantity,'待检查' if item.missing else f'{len(item.matches)} 个标签'),tags=tags)
+            self.table.insert('','end',iid=str(i),values=('☑' if r.barcode in self.selected[job.key] else '☐',r.size,r.model,r.color,r.txt2,r.barcode,r.quantity,'待检查' if item.missing else f'{len(item.matches)} 个标签'),tags=tags)
         self.count.set(f'已选 {len(self.selected[job.key])} 条')
         if self.visible:self.table.selection_set(str(self.visible[0]))
         else:self.canvas.delete('all')
@@ -243,8 +245,8 @@ class App:
         ids=self.table.selection()
         if not ids:return
         item=self.items[int(ids[0])];r=item.row
-        self.preview_title.set(f'{r.txt1}  /  {r.size}')
-        self.path_text.set(f'{r.txt1}/\n{r.txt2}.pdf\nBarcode  {r.barcode}')
+        self.preview_title.set(f'{r.model}  /  {r.size}')
+        self.path_text.set(f'{r.model}/\n{r.txt2}.pdf\nBarcode  {r.barcode}')
         self.trace.configure(state='normal');self.trace.delete('1.0','end')
         if item.missing:self.trace.insert('end','组合不完整：\n'+'\n'.join(item.missing))
         elif item.matches:self.trace.insert('end',explain(self.current(),item.matches[0]))
@@ -292,7 +294,7 @@ class App:
         job=self.current()
         if not job or not self.selected[job.key]:return
         category=self.feature_tabs.get()=='分类排序'
-        directory=filedialog.askdirectory(title='选择分类排序输出目录' if category else '选择组合输出目录：TXT1 文件夹 / TXT2.pdf')
+        directory=filedialog.askdirectory(title='选择分类排序输出目录' if category else '选择组合输出目录：款号文件夹 / TXT2.pdf')
         if not directory:return
         folder=Path(directory)/(job.name+('_分类排序_' if category else '_')+datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
         job=copy.deepcopy(job)

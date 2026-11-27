@@ -5,11 +5,11 @@ from .composition import export_compositions
 from .categories import export_categories
 
 def main():
-    parser=argparse.ArgumentParser(description='ProdSheet → 排序 Excel → TXT1 文件夹 / TXT2 组合 PDF')
+    parser=argparse.ArgumentParser(description='ProdSheet → 排序 Excel → 款号文件夹 / TXT2 组合 PDF')
     parser.add_argument('inputs',nargs='*',help='整批 PDF 或包含批次的目录')
     parser.add_argument('--gui',action='store_true')
     parser.add_argument('--output-dir',type=Path)
-    parser.add_argument('--models',help='导出指定 TXT1，多个款号用逗号分隔')
+    parser.add_argument('--models',help='导出指定款号，多个款号用逗号分隔')
     parser.add_argument('--mode',choices=['compositions','categories'],default='compositions',help='组合导出或五类各自排序（每页六个）')
     parser.add_argument('--all',action='store_true',help='明确选择全部款号')
     args=parser.parse_args()
@@ -24,7 +24,7 @@ def main():
     requested={v.strip() for v in args.models.split(',')} if args.models else None
     for job in jobs:
         recognize(job)
-        codes={r.barcode for r in job.batch.details if requested is None or r.txt1 in requested}
+        codes={r.barcode for r in job.batch.details if requested is None or r.model in requested}
         if not codes:print('该批次没有选中款号：',job.name);continue
         if args.mode=='categories':
             excel,paths=export_categories(job,args.output_dir/(job.name+'_分类排序_'+job.key[:5]),codes)

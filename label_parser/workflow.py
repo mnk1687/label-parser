@@ -52,7 +52,7 @@ def discover(inputs,progress=print, *, verify_ocr=True):
         except Exception as e:issues.append(f'{sheets[0].name}：{e}');continue
         sources=[str(p) for p in files if p not in sheets]
         sources.sort(key=lambda s:({'MAIN':0,'CARE':1}.get(role(s),2),Path(s).name))
-        if not sources:issues.append(f'{parent.name}：缺少标签 PDF');continue
+        if not sources and any(r.txt1 for r in batch.details):issues.append(f'{parent.name}：缺少标签 PDF');continue
         key=hashlib.sha256(str(sheets[0]).encode()).hexdigest()[:10]
         name=parent.name if parent.name else sheets[0].stem
         jobs.append(Job(key,name,batch,sources,files_selected=set(sources)))
@@ -60,6 +60,8 @@ def discover(inputs,progress=print, *, verify_ocr=True):
 
 
 def recognize(job,progress=print):
+    if not job.sources:
+        return None
     job.result=scan_batch(job.sources,job.batch.models,job.batch.barcode_models,progress)
     job.result.warnings=job.batch.warnings+job.result.warnings
     return job.result
@@ -105,8 +107,8 @@ def explain(job,match):
     lines=[f'目标款号：{match.model}',f'条码：{match.barcode or "未读取；仅按款号直接匹配"}']
     evidence=getattr(job.batch,'barcode_evidence',{}).get(match.barcode,[])
     if evidence:
-        lines.append(f'生产单依据：{Path(job.batch.source).name}，'+ '、'.join(f'第 {e["page"]} 页第 {e["row"]} 条' for e in evidence)+ '，同一行 TXT1 ↔ Barcode。')
-    else:lines.append(f'款号来源：{Path(job.batch.source).name} 的 TXT1 列。')
+        lines.append(f'生产单依据：{Path(job.batch.source).name}，'+ '、'.join(f'第 {e["page"]} 页第 {e["row"]} 条' for e in evidence)+ '，同一行款号与 Barcode。')
+    else:lines.append(f'款号来源：{Path(job.batch.source).name} 的生产明细。')
     if direct:
         lines.append('按款号直接找到：')
         for m in direct:lines.append(f'  {Path(m.source).name} · 第 {m.page} 页；其 Barcode = {m.barcode or "未读取"}')
