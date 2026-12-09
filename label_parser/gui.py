@@ -12,6 +12,7 @@ from .export_verification import verify_excel, save_report, completion_message
 from .categories import KINDS,category_preview,export_categories
 from .composition import sorted_rows,make_compositions,compose,write_excel,export_compositions
 from .review import confirmation_text, review_summary
+from .po_tracking import convert_targets
 
 FONT_FAMILY='Microsoft YaHei UI' if sys.platform=='win32' else 'PingFang SC'
 
@@ -22,12 +23,14 @@ class App:
     def __init__(self,root):
         self.root=root;self.jobs=[];self.events=queue.Queue();self.working=False;self.updating=False;self.available_update=None;self.prompted_version=None
         self.selected={};self.items=[];self.visible=[];self.preview_cache={};self.photo=None;self.last_folder=None;self.category_page=0;self.category_image=None
+        self.po_targets=[];self.po_output=Path.cwd()/'输出数据';self.po_running=False
         root.title('LabelDesk · 生产标签');root.geometry('1450x920');root.minsize(1180,760);root.configure(fg_color=BG)
         root.grid_rowconfigure(0,weight=1);root.grid_columnconfigure(1,weight=1)
         self.font=ctk.CTkFont(family=FONT_FAMILY,size=13)
-        side=ctk.CTkFrame(root,width=210,corner_radius=0,fg_color=WHITE);side.grid(row=0,column=0,sticky='nsew');side.grid_propagate(False)
+        side=ctk.CTkFrame(root,width=210,corner_radius=0,fg_color=WHITE);side.grid(row=0,column=0,sticky='nsew');side.grid_propagate(False);self.side=side
         ctk.CTkLabel(side,text='LabelDesk',text_color=INK,font=ctk.CTkFont(size=27,weight='bold')).pack(anchor='w',padx=24,pady=(30,0))
-        ctk.CTkLabel(side,text='生产标签工作台',text_color=MUTED,font=self.font).pack(anchor='w',padx=24,pady=(2,28))
+        ctk.CTkLabel(side,text='生产标签工作台',text_color=MUTED,font=self.font).pack(anchor='w',padx=24,pady=(2,10))
+        self.button(side,'←  返回首页',self.show_home,False).pack(fill='x',padx=18,pady=(0,16))
         self.import_btn=self.button(side,'＋  导入整批 PDF',self.choose_files);self.import_btn.pack(fill='x',padx=18)
         self.folder_btn=self.button(side,'选择批次文件夹',self.choose_folder,False);self.folder_btn.pack(fill='x',padx=18,pady=8)
         self.clear_btn=self.button(side,'清除全部导入数据',self.clear_imports,False);self.clear_btn.pack(fill='x',padx=18,pady=(0,8))
@@ -40,9 +43,9 @@ class App:
         update_bar=ctk.CTkFrame(side,fg_color='transparent');update_bar.pack(side='bottom',fill='x',padx=18,pady=(0,4))
         self.update_btn=self.button(update_bar,'检查更新',self.check_updates,False);self.update_btn.pack(fill='x')
         ctk.CTkLabel(update_bar,text=f'当前版本 v{__version__}',text_color=MUTED,font=ctk.CTkFont(size=11),anchor='w').pack(fill='x',pady=(5,0))
-        main=ctk.CTkFrame(root,fg_color='transparent');main.grid(row=0,column=1,sticky='nsew',padx=26,pady=24);main.grid_columnconfigure(0,weight=1);main.grid_rowconfigure(4,weight=1)
+        main=ctk.CTkFrame(root,fg_color='transparent');main.grid(row=0,column=1,sticky='nsew',padx=26,pady=24);main.grid_columnconfigure(0,weight=1);main.grid_rowconfigure(4,weight=1);self.main=main
         head=ctk.CTkFrame(main,fg_color='transparent');head.grid(row=0,column=0,sticky='ew')
-        ctk.CTkLabel(head,text='明细与组合',font=ctk.CTkFont(size=27,weight='bold'),text_color=INK).pack(side='left')
+        self.head_title=ctk.CTkLabel(head,text='明细与组合',font=ctk.CTkFont(size=27,weight='bold'),text_color=INK);self.head_title.pack(side='left')
         self.export_btn=self.button(head,'导出所选组合',self.save);self.export_btn.pack(side='right')
         self.excel_btn=self.button(head,'导出排序 Excel',self.save_excel,False);self.excel_btn.pack(side='right',padx=10)
         self.summary=tk.StringVar(value='导入生产单与标签文件，自动整理为可核对的生产明细。')
@@ -55,6 +58,7 @@ class App:
         self.button(filters,'勾选当前筛选',lambda:self.select_visible(True),False).pack(side='left',padx=8)
         self.button(filters,'清空勾选',lambda:self.select_visible(False),False).pack(side='left')
         self.count=tk.StringVar(value='已选 0 条');ctk.CTkLabel(filters,textvariable=self.count,text_color=MUTED,font=self.font).pack(side='right',padx=14)
+        self.filters=filters
         body=ctk.CTkFrame(main,fg_color='transparent');body.grid(row=4,column=0,sticky='nsew');body.grid_rowconfigure(0,weight=1);body.grid_columnconfigure(0,weight=3);body.grid_columnconfigure(1,weight=2)
         tablecard=ctk.CTkFrame(body,fg_color=WHITE,corner_radius=14);tablecard.grid(row=0,column=0,sticky='nsew',padx=(0,14));tablecard.grid_columnconfigure(0,weight=1);tablecard.grid_rowconfigure(1,weight=1)
         ctk.CTkLabel(tablecard,text='生产明细   /   按款号 · 颜色 · 尺码排序',text_color=INK,font=ctk.CTkFont(size=14,weight='bold'),anchor='w').grid(row=0,column=0,sticky='ew',padx=16,pady=14)
@@ -80,12 +84,98 @@ class App:
         self.next_page=ctk.CTkButton(self.category_controls,text='›',width=32,command=lambda:self.move_category(1));self.next_page.pack(side='left',padx=3)
         self.path_text=tk.StringVar(value='款号文件夹 / TXT2.pdf')
         ctk.CTkLabel(previewcard,textvariable=self.path_text,text_color=MUTED,font=ctk.CTkFont(size=11),wraplength=330,justify='left',anchor='w').grid(row=3,column=0,sticky='ew',padx=18,pady=(0,14))
-        bottom=ctk.CTkFrame(main,fg_color='transparent');bottom.grid(row=5,column=0,sticky='ew',pady=(14,0))
+        bottom=ctk.CTkFrame(main,fg_color='transparent');bottom.grid(row=5,column=0,sticky='ew',pady=(14,0));self.body=body;self.bottom=bottom
         self.status=tk.StringVar(value='等待导入 · 不改变原文件，不再栅格化整个标签')
         ctk.CTkLabel(bottom,textvariable=self.status,text_color=MUTED,font=ctk.CTkFont(size=12),anchor='w',wraplength=850).pack(side='left')
         self.open_btn=self.button(bottom,'打开输出目录',lambda:self.open_path(self.last_folder),False);self.open_btn.pack(side='right')
         self.progress=ctk.CTkProgressBar(main,height=3,progress_color=BLUE);self.progress.grid(row=6,column=0,sticky='ew',pady=(10,0));self.progress.set(0)
+        self.build_home_page()
+        self.build_po_page()
+        self.show_home()
         self.busy(False);root.after(100,self.poll);root.after(4000,lambda:self.check_updates(silent=True))
+
+    def build_home_page(self):
+        self.home_frame=ctk.CTkFrame(self.root,fg_color=BG,corner_radius=0)
+        self.home_frame.grid(row=0,column=0,columnspan=2,sticky='nsew')
+        self.home_frame.grid_columnconfigure(0,weight=1);self.home_frame.grid_rowconfigure(0,weight=1)
+        content=ctk.CTkFrame(self.home_frame,fg_color='transparent');content.grid(row=0,column=0,sticky='nsew')
+        content.grid_columnconfigure(0,weight=1);content.grid_rowconfigure(0,weight=1);content.grid_rowconfigure(4,weight=1)
+
+        top=ctk.CTkFrame(content,fg_color='transparent');top.grid(row=1,column=0)
+        ctk.CTkLabel(top,text='LabelDesk',text_color=INK,font=ctk.CTkFont(size=42,weight='bold')).pack()
+        ctk.CTkLabel(top,text='选择要使用的功能',text_color=MUTED,font=ctk.CTkFont(size=14)).pack(pady=(4,0))
+
+        cards=ctk.CTkFrame(content,fg_color='transparent');cards.grid(row=2,column=0,pady=(34,0))
+
+        card1=ctk.CTkFrame(cards,fg_color=WHITE,corner_radius=16,border_width=1,border_color=LINE,width=380,height=280);card1.grid(row=0,column=0,padx=(0,16));card1.grid_propagate(False)
+        ctk.CTkLabel(card1,text='PRODSHEET · 标签',text_color=BLUE,font=ctk.CTkFont(size=12,weight='bold'),anchor='w').pack(fill='x',padx=24,pady=(22,6))
+        ctk.CTkLabel(card1,text='生产标签识别',text_color=INK,font=ctk.CTkFont(size=22,weight='bold'),anchor='w').pack(fill='x',padx=24)
+        ctk.CTkLabel(card1,text='导入 ProdSheet 与标签 PDF，生成排序 Excel、组合 PDF 或分类排序 PDF。',text_color=MUTED,font=self.font,anchor='w',justify='left',wraplength=320).pack(fill='x',padx=24,pady=(10,0))
+        self.button(card1,'进入生产标签',self.enter_prod).pack(side='bottom',fill='x',padx=24,pady=(0,22))
+
+        card2=ctk.CTkFrame(cards,fg_color=WHITE,corner_radius=16,border_width=1,border_color=LINE,width=380,height=280);card2.grid(row=0,column=1,padx=(16,0));card2.grid_propagate(False)
+        ctk.CTkLabel(card2,text='PURCHASE ORDER · EXCEL',text_color=BLUE,font=ctk.CTkFont(size=12,weight='bold'),anchor='w').pack(fill='x',padx=24,pady=(22,6))
+        ctk.CTkLabel(card2,text='采购单转 Excel',text_color=INK,font=ctk.CTkFont(size=22,weight='bold'),anchor='w').pack(fill='x',padx=24)
+        ctk.CTkLabel(card2,text='导入采购单 PDF，生成 11 列跟踪 Excel：S/NO- TP、PI、So、OS、ITEM、Type、color、SIZE、STYLE、UPC、QUANTITY。',text_color=MUTED,font=self.font,anchor='w',justify='left',wraplength=320).pack(fill='x',padx=24,pady=(10,0))
+        self.button(card2,'进入采购单转 Excel',self.enter_po).pack(side='bottom',fill='x',padx=24,pady=(0,22))
+
+        ctk.CTkLabel(content,text=f'LabelDesk v{__version__}',text_color=MUTED,font=ctk.CTkFont(size=11)).grid(row=3,column=0,pady=(28,0))
+        self.home_frame.grid_remove()
+
+    def build_po_page(self):
+        self.po_page=ctk.CTkFrame(self.root,fg_color=BG,corner_radius=0)
+        self.po_page.grid(row=0,column=0,columnspan=2,sticky='nsew')
+        self.po_page.grid_columnconfigure(0,weight=1);self.po_page.grid_rowconfigure(1,weight=1)
+        header=ctk.CTkFrame(self.po_page,fg_color='transparent');header.grid(row=0,column=0,sticky='ew',padx=30,pady=(18,10))
+        self.button(header,'←  返回首页',self.show_home,False).pack(side='left')
+        ctk.CTkLabel(header,text='采购单 PDF → 跟踪 Excel',text_color=INK,font=ctk.CTkFont(size=25,weight='bold')).pack(side='left',padx=16)
+
+        content=ctk.CTkFrame(self.po_page,fg_color=WHITE,corner_radius=14);content.grid(row=1,column=0,sticky='nsew',padx=30,pady=(0,24));content.grid_columnconfigure(0,weight=1);content.grid_rowconfigure(4,weight=1)
+        ctk.CTkLabel(content,text='从采购单 PDF 直接生成 11 列 Excel：S/NO- TP、PI、So、OS、ITEM、Type、color、SIZE、STYLE、UPC、QUANTITY。color 取 PDF 中的客户代码（去掉 ANF# / ANF No / Label code 等前缀）。',text_color=MUTED,font=self.font,anchor='w',wraplength=1100,justify='left').grid(row=0,column=0,sticky='ew',padx=22,pady=(18,6))
+
+        input_card=ctk.CTkFrame(content,fg_color='#F8FAFD',corner_radius=12);input_card.grid(row=1,column=0,sticky='ew',padx=22,pady=(10,10));input_card.grid_columnconfigure(0,weight=1)
+        ctk.CTkLabel(input_card,text='输入',text_color=INK,font=ctk.CTkFont(size=13,weight='bold'),anchor='w').grid(row=0,column=0,sticky='ew',padx=14,pady=(10,2))
+        input_actions=ctk.CTkFrame(input_card,fg_color='transparent');input_actions.grid(row=1,column=0,sticky='ew',padx=14,pady=(0,2))
+        self.button(input_actions,'选择 PDF 文件',self.choose_po_files,False).pack(side='left')
+        self.button(input_actions,'选择文件夹',self.choose_po_folder,False).pack(side='left',padx=8)
+        self.po_input_text=tk.StringVar(value='尚未选择 PDF 或文件夹')
+        ctk.CTkLabel(input_card,textvariable=self.po_input_text,text_color=MUTED,font=ctk.CTkFont(size=11),anchor='w',wraplength=1100).grid(row=2,column=0,sticky='ew',padx=14,pady=(2,12))
+
+        output_card=ctk.CTkFrame(content,fg_color='#F8FAFD',corner_radius=12);output_card.grid(row=2,column=0,sticky='ew',padx=22,pady=(0,10));output_card.grid_columnconfigure(0,weight=1)
+        ctk.CTkLabel(output_card,text='输出目录',text_color=INK,font=ctk.CTkFont(size=13,weight='bold'),anchor='w').grid(row=0,column=0,sticky='ew',padx=14,pady=(10,2))
+        output_actions=ctk.CTkFrame(output_card,fg_color='transparent');output_actions.grid(row=1,column=0,sticky='ew',padx=14,pady=(0,12))
+        self.po_output_text=tk.StringVar(value=str(self.po_output))
+        ctk.CTkLabel(output_actions,textvariable=self.po_output_text,text_color=MUTED,font=ctk.CTkFont(size=11),anchor='w',wraplength=760).pack(side='left')
+        self.po_run_btn=self.button(output_actions,'开始生成 Excel',self.run_po_export);self.po_run_btn.pack(side='right')
+        self.button(output_actions,'选择输出目录',self.choose_po_output,False).pack(side='right',padx=8)
+
+        self.po_status=tk.StringVar(value='等待选择 PDF')
+        ctk.CTkLabel(content,textvariable=self.po_status,text_color=MUTED,font=self.font,anchor='w').grid(row=3,column=0,sticky='ew',padx=24,pady=(0,6))
+        self.po_log=ctk.CTkTextbox(content,fg_color='#F8FAFC',text_color=INK,font=ctk.CTkFont(family=FONT_FAMILY,size=12),wrap='word')
+        self.po_log.grid(row=4,column=0,sticky='nsew',padx=22,pady=(0,10));self.po_log.configure(state='disabled')
+        bottom=ctk.CTkFrame(content,fg_color='transparent');bottom.grid(row=5,column=0,sticky='ew',padx=22,pady=(0,16))
+        self.button(bottom,'打开输出目录',self.open_po_output,False).pack(side='left')
+        self.button(bottom,'清空日志',self.clear_po_log,False).pack(side='left',padx=8)
+        ctk.CTkLabel(bottom,text='源 PDF 不改动；同名输出文件会被覆盖。',text_color=MUTED,font=ctk.CTkFont(size=11)).pack(side='right')
+        self.po_page.grid_remove()
+
+    def show_home(self):
+        self.side.grid_remove();self.main.grid_remove();self.po_page.grid_remove()
+        self.home_frame.grid()
+        self.root.title('LabelDesk')
+
+    def enter_prod(self):
+        self.home_frame.grid_remove();self.po_page.grid_remove()
+        self.side.grid();self.main.grid()
+        self.root.title('LabelDesk · 生产标签')
+        if self.current():self.change_job()
+        else:self.summary.set('导入生产单与标签文件，自动整理为可核对的生产明细。')
+        self.busy(self.working)
+
+    def enter_po(self):
+        self.home_frame.grid_remove();self.side.grid_remove();self.main.grid_remove()
+        self.po_page.grid()
+        self.root.title('LabelDesk · 采购单转 Excel')
 
     def button(self,parent,text,command,primary=True):
         return ctk.CTkButton(parent,text=text,command=command,height=38,corner_radius=9,font=self.font,fg_color=BLUE if primary else '#EDF1F8',hover_color='#3659C8' if primary else '#E1E8F3',text_color='white' if primary else INK)
@@ -119,7 +209,7 @@ class App:
         self.model_filter.configure(values=['全部款号']);self.model_filter.set('全部款号')
         self.table.delete(*self.table.get_children());self.canvas.delete('all')
         self.trace.configure(state='normal');self.trace.delete('1.0','end');self.trace.configure(state='disabled')
-        self.feature_tabs.set('组合导出');self.view_mode.set('组合预览')
+        self.view_mode.set('组合预览');self.feature_tabs.set('组合导出');self.switch_feature('组合导出')
         self.category_controls.grid_remove();self.view_mode.grid();self.switch_view('组合预览')
         self.kind_choice.set(next(iter(KINDS)))
         self.page_label.configure(text='0 / 0')
@@ -207,9 +297,11 @@ class App:
     def switch_feature(self,value):
         self.category_page=0
         if value=='分类排序':
-            self.view_mode.grid_remove();self.category_controls.grid();self.trace.grid_remove();self.canvas.grid();self.refresh_category()
+            self.view_mode.grid_remove();self.category_controls.grid();self.trace.grid_remove();self.canvas.grid()
         else:
             self.category_controls.grid_remove();self.view_mode.grid();self.switch_view(self.view_mode.get());self.show_item()
+        if self.current():self.change_job()
+        else:self.summary.set('导入生产单与标签文件，自动整理为可核对的生产明细。')
         self.busy(self.working)
 
     def category_items(self):
@@ -317,6 +409,50 @@ class App:
         elif sys.platform=='win32':os.startfile(str(path))
         else:subprocess.run(['xdg-open',str(path)],check=False)
 
+    def choose_po_files(self):
+        paths=filedialog.askopenfilenames(title='选择采购单 PDF',filetypes=[('PDF','*.pdf')])
+        if not paths:return
+        self.po_targets=[Path(path) for path in paths]
+        self.po_input_text.set(f'已选择 {len(paths)} 个 PDF')
+        self.po_status.set('已选择 PDF，点击“开始生成 Excel”')
+
+    def choose_po_folder(self):
+        path=filedialog.askdirectory(title='选择包含 PO 文件夹的目录')
+        if not path:return
+        self.po_targets=[Path(path)]
+        self.po_input_text.set(path)
+        self.po_status.set('已选择目录，点击“开始生成 Excel”')
+
+    def choose_po_output(self):
+        path=filedialog.askdirectory(title='选择 Excel 输出目录')
+        if not path:return
+        self.po_output=Path(path);self.po_output_text.set(path)
+
+    def open_po_output(self):
+        self.po_output.mkdir(parents=True,exist_ok=True)
+        self.open_path(self.po_output)
+
+    def po_write(self,text):
+        self.po_log.configure(state='normal');self.po_log.insert('end',text);self.po_log.see('end');self.po_log.configure(state='disabled')
+
+    def clear_po_log(self):
+        self.po_log.configure(state='normal');self.po_log.delete('1.0','end');self.po_log.configure(state='disabled')
+
+    def run_po_export(self):
+        if self.po_running:return
+        if not self.po_targets:
+            messagebox.showwarning('请选择输入','请先选择采购单 PDF 或包含 PDF 的文件夹。');return
+        self.po_running=True;self.po_run_btn.configure(state='disabled',text='正在生成…');self.po_status.set('正在生成 Excel…')
+        self.clear_po_log()
+        targets=list(self.po_targets);output=self.po_output
+        def worker():
+            try:
+                results,errors=convert_targets(targets,output,lambda text:self.events.put(('po_progress',text)))
+                self.events.put(('po_done',(results,errors)))
+            except Exception as exc:
+                self.events.put(('po_done',([],[str(exc)])))
+        threading.Thread(target=worker,daemon=True).start()
+
     def check_updates(self,silent=False):
         if self.working or self.updating:return
         self.updating=True;self.update_btn.configure(state='disabled',text='正在检查更新…',command=self.check_updates)
@@ -409,6 +545,18 @@ class App:
                     else:
                         self.status.set(f'排序 Excel 核对通过：{report["excel_items"]} 条条码 / Quantity 合计 {report["excel_quantity"]}，与 {report["baseline"]} 一致。')
                     self.open_path(path)
+                elif event=='po_progress':
+                    self.po_status.set(data)
+                elif event=='po_done':
+                    results,errors=data;self.po_running=False;self.po_run_btn.configure(state='normal',text='开始生成 Excel')
+                    for result in results:
+                        self.po_write(f"PO {result['po']}  PI {result['pi']}  SO {result['so']}  {result['rows']} 行 / {int(result['quantity']):,} 件\n")
+                        for item in result['items']:
+                            self.po_write(f"    {item['code']}  color={item['color']}  rows={item['rows']}  qty={int(item['quantity']):,}\n")
+                        self.po_write(f"    → {result['destination']}\n\n")
+                    for error in errors:self.po_write(f"失败：{error}\n")
+                    if errors:self.po_status.set(f'完成 {len(results)} 个，失败 {len(errors)} 个')
+                    else:self.po_status.set(f'完成 {len(results)} 个 PDF，输出目录：{self.po_output}')
         except queue.Empty:pass
         self.root.after(100,self.poll)
 

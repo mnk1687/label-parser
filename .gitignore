@@ -12,5 +12,8 @@ packaging/licenses/
 # 本地生产批次与审查报告，不入库
 /ALT-*/
 /review/
+# 本地采购单原始数据与生成结果，不入库
+/原始数据/
+/输出数据/
 # 本地 Claude Code 配置
 .claude/
