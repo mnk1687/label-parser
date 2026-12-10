@@ -4,6 +4,20 @@ __pycache__/
 .DS_Store
 build/
 dist/
+build2/
+dist2/
+build3/
+dist3/
+build4/
+dist4/
+build5/
+dist5/
+build6/
+dist6/
+build7/
+dist7/
+build8/
+dist8/
 *.egg-info/
 .pytest_cache/
 # 由 packaging/collect_licenses.py 在构建机上生成，随平台不同，不入库
@@ -15,5 +29,6 @@ packaging/licenses/
 # 本地采购单原始数据与生成结果，不入库
 /原始数据/
 /输出数据/
+/PO */
 # 本地 Claude Code 配置
 .claude/

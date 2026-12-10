@@ -29,10 +29,13 @@ def main() -> int:
         progress=lambda text: print(text, file=sys.stderr),
     )
     for result in results:
+        engine = "  [OCR]" if result.get("engine") == "ocr" else ""
         print(
             f"PO {result['po']}  PI {result['pi']}  SO {result['so']}  "
-            f"items={len(result['items'])}  rows={result['rows']}  -> {result['destination']}"
+            f"items={result['item_count']}  rows={result['rows']}  -> {result['destination']}{engine}"
         )
+        for warning in result.get("warnings", []):
+            print(f"  注意：{warning}", file=sys.stderr)
     for error in errors:
         print(f"失败：{error}", file=sys.stderr)
     return 1 if errors else 0

@@ -116,7 +116,7 @@ class App:
         card2=ctk.CTkFrame(cards,fg_color=WHITE,corner_radius=16,border_width=1,border_color=LINE,width=380,height=280);card2.grid(row=0,column=1,padx=(16,0));card2.grid_propagate(False)
         ctk.CTkLabel(card2,text='PURCHASE ORDER · EXCEL',text_color=BLUE,font=ctk.CTkFont(size=12,weight='bold'),anchor='w').pack(fill='x',padx=24,pady=(22,6))
         ctk.CTkLabel(card2,text='采购单转 Excel',text_color=INK,font=ctk.CTkFont(size=22,weight='bold'),anchor='w').pack(fill='x',padx=24)
-        ctk.CTkLabel(card2,text='导入采购单 PDF，生成 11 列跟踪 Excel：S/NO- TP、PI、So、OS、ITEM、Type、color、SIZE、STYLE、UPC、QUANTITY。',text_color=MUTED,font=self.font,anchor='w',justify='left',wraplength=320).pack(fill='x',padx=24,pady=(10,0))
+        ctk.CTkLabel(card2,text='导入采购单 PDF，生成 11 列跟踪 Excel：CUS、S/NO- TP、PI、So、OS、ITEM、Type、color、SIZE、UPC、QUANTITY。',text_color=MUTED,font=self.font,anchor='w',justify='left',wraplength=320).pack(fill='x',padx=24,pady=(10,0))
         self.button(card2,'进入采购单转 Excel',self.enter_po).pack(side='bottom',fill='x',padx=24,pady=(0,22))
 
         ctk.CTkLabel(content,text=f'LabelDesk v{__version__}',text_color=MUTED,font=ctk.CTkFont(size=11)).grid(row=3,column=0,pady=(28,0))
@@ -131,7 +131,7 @@ class App:
         ctk.CTkLabel(header,text='采购单 PDF → 跟踪 Excel',text_color=INK,font=ctk.CTkFont(size=25,weight='bold')).pack(side='left',padx=16)
 
         content=ctk.CTkFrame(self.po_page,fg_color=WHITE,corner_radius=14);content.grid(row=1,column=0,sticky='nsew',padx=30,pady=(0,24));content.grid_columnconfigure(0,weight=1);content.grid_rowconfigure(4,weight=1)
-        ctk.CTkLabel(content,text='从采购单 PDF 直接生成 11 列 Excel：S/NO- TP、PI、So、OS、ITEM、Type、color、SIZE、STYLE、UPC、QUANTITY。color 取 PDF 中的客户代码（去掉 ANF# / ANF No / Label code 等前缀）。',text_color=MUTED,font=self.font,anchor='w',wraplength=1100,justify='left').grid(row=0,column=0,sticky='ew',padx=22,pady=(18,6))
+        ctk.CTkLabel(content,text='从采购单 PDF 直接生成 11 列 Excel：CUS、S/NO- TP、PI、So、OS、ITEM、Type、color、SIZE、UPC、QUANTITY。color 优先取 LABEL CODE / ANF CODE 行；文字层不可用或数量校验失败时自动使用 OCR 兜底，并在日志中提示核对。',text_color=MUTED,font=self.font,anchor='w',wraplength=1100,justify='left').grid(row=0,column=0,sticky='ew',padx=22,pady=(18,6))
 
         input_card=ctk.CTkFrame(content,fg_color='#F8FAFD',corner_radius=12);input_card.grid(row=1,column=0,sticky='ew',padx=22,pady=(10,10));input_card.grid_columnconfigure(0,weight=1)
         ctk.CTkLabel(input_card,text='输入',text_color=INK,font=ctk.CTkFont(size=13,weight='bold'),anchor='w').grid(row=0,column=0,sticky='ew',padx=14,pady=(10,2))
@@ -551,8 +551,11 @@ class App:
                     results,errors=data;self.po_running=False;self.po_run_btn.configure(state='normal',text='开始生成 Excel')
                     for result in results:
                         self.po_write(f"PO {result['po']}  PI {result['pi']}  SO {result['so']}  {result['rows']} 行 / {int(result['quantity']):,} 件\n")
+                        if result.get('engine')=='ocr':self.po_write("    [OCR 兜底] 文字层不可用或数量校验失败，请核对数量、尺码和颜色\n")
+                        for warning in result.get('warnings',[]):self.po_write(f"    注意：{warning}\n")
                         for item in result['items']:
-                            self.po_write(f"    {item['code']}  color={item['color']}  rows={item['rows']}  qty={int(item['quantity']):,}\n")
+                            code=str(item['code']).replace('\n',' / ')
+                            self.po_write(f"    {code}  color={item['color']}  rows={item['rows']}  qty={int(item['quantity']):,}\n")
                         self.po_write(f"    → {result['destination']}\n\n")
                     for error in errors:self.po_write(f"失败：{error}\n")
                     if errors:self.po_status.set(f'完成 {len(results)} 个，失败 {len(errors)} 个')
